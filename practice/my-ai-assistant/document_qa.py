@@ -56,18 +56,40 @@ def split_sections(document: str) -> list[tuple[str, str]]:
     return result
 
 
+
 def retrieve(document: str, question: str, source: str, top_k: int = 1) -> list[Evidence]:
     words = tokenize(question)
+
     if not words:
         return []
+
     matches = []
+
     for section, paragraph in split_sections(document):
-        # Match exact tokens; may miss Korean inflections and synonyms.
-        score = len(words & tokenize(section + " " + paragraph))
+
+        # 문서의 모든 단어 추출 (중복 유지)
+        document_words = re.findall(
+            r"[가-힣A-Za-z0-9]+",
+            section + " " + paragraph
+        )
+
+        # 질문 단어가 문서에 등장한 총횟수 계산
+        score = sum(
+            word.lower() in words
+            for word in document_words
+        )
+
+        print(f"section: {section}, score: {score}")
+
         if score > 0:
-            matches.append(Evidence(source, section, paragraph, score))
+            matches.append(
+                Evidence(source, section, paragraph, score)
+            )
+
     matches.sort(key=lambda evidence: -evidence.score)
+
     return matches[:top_k]
+
 
 
 def build_grounded_prompt(question: str, evidence: list[Evidence]) -> str:
@@ -120,7 +142,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         load_local_env()
         client = make_client("live")
-        reply = client.ask(build_grounded_prompt(args.question, evidence))
+
+        # ① 프롬프트 생성
+        grounded_prompts = build_grounded_prompt(args.question, evidence)
+
+        # ② 프롬프트 내용과 자료형 확인
+        print("grounded_prompts: ", grounded_prompts)
+        print("type: ", type(grounded_prompts))
+
+        # ③ 생성된 프롬프트를 AI에 전달
+        reply = client.ask(grounded_prompts)
+
         print("\n=== 실제 모델 답변 ===")
         print(reply.text)
         print(
